@@ -52,8 +52,39 @@
           <div class="row"><input id="codeInput" maxlength="5" autocapitalize="characters" autocomplete="off" placeholder="ABCDE"><button id="joinBtn" class="btn">Join</button></div>
         </div>
       </div>
+      <button id="lobbyBtn" class="btn lobby-entry"><span>Lobby: who's online?</span><small id="lobbyHint">See who wants to play right now</small></button>
       <button id="learnBtn" class="btn ghost">New to bridge? How the game works</button>
       <p class="fine">Empty seats are filled by computer players who bid in the chosen system. You can change systems between boards from the table menu.</p>
+    </div>
+  </section>
+
+  <!-- Lobby -->
+  <section id="lobby" class="screen">
+    <div class="home-inner">
+      <div class="lb-top"><button id="lbBack" class="btn ghost small">‹ Back</button><div class="brand small"><h1>Lobby</h1></div><span class="lb-count" id="lbCount"></span></div>
+      <p class="tag lb-sub">See who is online and find people to play with.</p>
+      <div class="panel">
+        <label class="field"><span>Your name</span><input id="lbName" maxlength="20" autocomplete="nickname" placeholder="e.g. Neil"></label>
+        <button id="lbLook" class="btn big look-btn">I want to play</button>
+        <p class="lb-help" id="lbLookHelp">Tap this so others can see you are ready for a game.</p>
+      </div>
+      <div class="panel">
+        <h2 class="lb-h">Open tables</h2>
+        <div id="lbTables" class="lb-tables"></div>
+        <button id="lbNewToggle" class="btn primary big">Create a new table</button>
+        <div id="lbNew" class="lb-new" hidden>
+          <div class="field"><span>Seats to leave open for people</span>
+            <div class="seg" id="lbOpenSeg"><button data-v="partner" class="on">Partner</button><button data-v="all">Everyone</button><button data-v="none">None</button></div>
+          </div>
+          <p class="lb-help" id="lbOpenHelp"></p>
+          <button id="lbCreate" class="btn primary big">Create table</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2 class="lb-h">Who is online</h2>
+        <ul id="lbPeople" class="lb-people"></ul>
+      </div>
+      <p class="fine">Tables you create here show up in everyone's lobby. Tables made from the home screen stay private (share the code or link).</p>
     </div>
   </section>
 

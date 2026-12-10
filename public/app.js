@@ -24,11 +24,13 @@
     set practice(v) { localStorage.setItem('bridge.practice', v ? '1' : '0'); },
     get system() { return localStorage.getItem('bridge.system') || 'sayc'; },
     set system(v) { localStorage.setItem('bridge.system', v); },
+    // random id that lets the lobby show one person once, even with two tabs open or after a reconnect
+    get pid() { try { let p = localStorage.getItem('bridge.pid'); if (!p) { p = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('bridge.pid', p); } return p; } catch { return 'anon' + Math.random().toString(36).slice(2, 12); } },
   };
   let SYSTEMS = [];
   const sysById = (id) => SYSTEMS.find((x) => x.id === id) || (st.view && st.view.systemsList || []).find((x) => x.id === id);
 
-  const st = { ws: null, view: null, code: null, connected: false, retry: 0, selLevel: null, prevTrick: [], collecting: false, resultShownFor: null, explainIdx: null, homeSeat: 'S', homePartner: 'open', sheetKind: null };
+  const st = { ws: null, view: null, code: null, connected: false, retry: 0, selLevel: null, prevTrick: [], collecting: false, resultShownFor: null, explainIdx: null, homeSeat: 'S', homePartner: 'open', sheetKind: null, inLobby: false, looking: false, fromLobby: false, lobby: null, lbOpen: 'partner' };
 
   // ---------------------------------------------------------------- connection
   function wsUrl() { return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'; }
@@ -39,16 +41,20 @@
       st.connected = true; st.retry = 0; st.lastMsg = Date.now(); $('conn').classList.remove('show');
       if (store.practice) send({ t: 'practice', on: true });
       if (st.code) send({ t: 'join', code: st.code, token: store.tokens[st.code] });
+      else if (st.inLobby) sendLobby();
     };
     ws.onmessage = (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.t === 'state') onState(m.view);
-      else if (m.t === 'joined') { st.code = m.code; store.setToken(m.code, m.token); setUrl(m.code); }
+      else if (m.t === 'lobby') { st.lobby = m; if (st.inLobby) renderLobby(); }
+      else if (m.t === 'lobbyNote') { if (st.inLobby) toast(m.text); }
+      else if (m.t === 'joined') { st.inLobby = false; st.code = m.code; store.setToken(m.code, m.token); setUrl(m.code); }
       else if (m.t === 'pong') st.lastMsg = Date.now();
       else if (m.t === 'error') {
         if (m.ref === 'play') { st.pendingPlay = null; clearTimeout(st.playTimer); for (const el of document.querySelectorAll('.hand .card.leaving')) el.classList.remove('leaving'); }
         toast(m.message);
-        if (m.ref === 'join') { st.code = null; setUrl(null); show('home'); }
+        if (m.ref === 'join') { st.code = null; setUrl(null); if (st.fromLobby) openLobby(); else show('home'); }
+        if (m.ref === 'lobbyLooking') { st.looking = false; renderLobby(); }
         render();
       }
     };
@@ -119,7 +125,7 @@
 
   function render() {
     const v = st.view;
-    if (!st.code || !v) { show('home'); return; }
+    if (!st.code || !v) { if (st.inLobby) { show('lobby'); renderLobby(); } else show('home'); return; }
     if (!v.you) { renderSeatPick(); show('seatpick'); return; }
     show('table');
     renderTable();
@@ -154,8 +160,107 @@
       st.code = code; send({ t: 'join', code, token: store.tokens[code] });
     };
     $('codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('joinBtn').click(); });
-    $('spBack').onclick = () => { send({ t: 'leave' }); st.code = null; st.view = null; setUrl(null); show('home'); };
+    $('spBack').onclick = () => { send({ t: 'leave' }); afterLeave(); };
+    initLobby();
   }
+  // back from a table or seat picker: to the lobby if that is where the person came from
+  function afterLeave() {
+    st.code = null; st.view = null; setUrl(null);
+    if (st.fromLobby) openLobby(); else show('home');
+  }
+
+  // ---------------------------------------------------------------- lobby
+  const OPEN_HELP = {
+    partner: 'You sit South. The partner seat is left free for another player; the two opponent seats are played by the computer.',
+    all: 'You sit South. The other three seats are left free for people to join. The game starts when all seats are filled (you can also fill seats with the computer from the table).',
+    none: 'You play with a computer partner and computer opponents. Other people can still take over any computer seat from the lobby.',
+  };
+  function sendLobby() {
+    if (st.ws && st.ws.readyState === 1) st.ws.send(JSON.stringify({ t: 'lobby', name: store.name, pid: store.pid, looking: st.looking }));
+  }
+  function openLobby() {
+    st.inLobby = true; st.fromLobby = true;
+    $('lbName').value = store.name;
+    show('lobby'); renderLobby(); sendLobby();
+  }
+  function closeLobby() {
+    send({ t: 'lobbyLeave' });
+    st.inLobby = false; st.fromLobby = false; st.looking = false; st.lobby = null;
+    show('home'); refreshLobbyHint();
+  }
+  function lobbyName() {
+    const name = $('lbName').value.trim();
+    if (!name) { $('lbName').focus(); toast('Enter your name first'); return null; }
+    store.name = name; $('nameInput').value = name;
+    return name;
+  }
+  function initLobby() {
+    $('lobbyBtn').onclick = openLobby;
+    $('lbBack').onclick = closeLobby;
+    const commit = () => { const n = $('lbName').value.trim(); if (n !== store.name) { store.name = n; $('nameInput').value = n; if (!n) st.looking = false; sendLobby(); } };
+    $('lbName').addEventListener('change', commit);
+    $('lbName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { commit(); $('lbName').blur(); } });
+    $('lbLook').onclick = () => {
+      if (!lobbyName()) return;
+      st.looking = !st.looking;
+      if (!send({ t: 'lobbyLooking', on: st.looking })) st.looking = !st.looking;
+      renderLobby();
+    };
+    segment('lbOpenSeg', (v) => { st.lbOpen = v; $('lbOpenHelp').textContent = OPEN_HELP[v]; });
+    $('lbOpenHelp').textContent = OPEN_HELP.partner;
+    $('lbNewToggle').onclick = () => { const n = $('lbNew'); n.hidden = !n.hidden; $('lbNewToggle').textContent = n.hidden ? 'Create a new table' : 'Cancel'; $('lbNewToggle').classList.toggle('primary', n.hidden); };
+    $('lbCreate').onclick = () => {
+      const name = lobbyName(); if (!name) return;
+      const o = st.lbOpen;
+      st.fromLobby = true;
+      send({ t: 'create', name, seat: 'S', partner: o === 'none' ? 'bot' : 'open', opponents: o === 'all' ? 'open' : 'bot', listed: true, system: store.system });
+    };
+    $('lbTables').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-code]'); if (!b || b.disabled) return;
+      const name = lobbyName(); if (!name) return;
+      st.fromLobby = true;
+      send({ t: 'take', code: b.dataset.code, seat: b.dataset.seat, name, token: store.tokens[b.dataset.code] });
+    });
+    refreshLobbyHint();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshLobbyHint(); });
+  }
+  function refreshLobbyHint() {
+    if (st.inLobby) return;
+    fetch('/api/lobby').then((r) => r.json()).then((d) => {
+      const el = $('lobbyHint'); if (!el) return;
+      const bits = [];
+      if (d.online) bits.push(d.online + ' online'); if (d.looking) bits.push(d.looking + ' looking for a game'); if (d.tables) bits.push(d.tables + (d.tables === 1 ? ' open table' : ' open tables'));
+      el.textContent = bits.length ? bits.join(' · ') : 'See who wants to play right now';
+      el.classList.toggle('live', bits.length > 0);
+    }).catch(() => {});
+  }
+  function lobbyStatusText(p) {
+    if (p.status === 'looking') return 'Looking for a game';
+    if (p.status === 'table') return 'At table ' + p.table;
+    return 'In the lobby';
+  }
+  function renderLobby() {
+    const L = st.lobby || { people: [], tables: [] };
+    $('lbCount').textContent = st.lobby ? L.people.length + ' online' : '';
+    const lk = $('lbLook');
+    lk.classList.toggle('on', st.looking);
+    lk.textContent = st.looking ? '✓ Looking for a game (tap to stop)' : 'I want to play';
+    $('lbLookHelp').textContent = st.looking ? 'Others in the lobby can see that you are ready. Join a table below or wait for someone to invite you.' : 'Tap this so others can see you are ready for a game.';
+    $('lbPeople').innerHTML = L.people.length ? L.people.map((p) => `<li class="${p.status}"><span class="dot"></span><span class="nm">${esc(p.name)}${p.me ? ' <i>(you)</i>' : ''}</span><span class="pill">${esc(lobbyStatusText(p))}</span></li>`).join('')
+      : (st.lobby ? '<li class="lb-empty">Nobody has entered a name yet.</li>' : '<li class="lb-empty">Connecting…</li>');
+    $('lbTables').innerHTML = L.tables.length ? L.tables.map((t) => {
+      const sub = t.started ? 'Game in progress · board ' + t.boardNo : (t.free ? 'Waiting for players' : 'Starting…');
+      const free = t.free ? t.free + (t.free === 1 ? ' free seat' : ' free seats') : 'Computer seats only';
+      const btn = (s) => {
+        const x = t.seats.find((q) => q.seat === s);
+        if (x.type === 'open') return `<button class="seat-btn open" data-code="${esc(t.code)}" data-seat="${s}"><b>${SEAT_NAME[s]}</b><small>Free · tap to join</small></button>`;
+        if (x.type === 'bot') return `<button class="seat-btn bot" data-code="${esc(t.code)}" data-seat="${s}"><b>${SEAT_NAME[s]}</b><small>Computer · tap to take over</small></button>`;
+        return `<button class="seat-btn" disabled><b>${SEAT_NAME[s]}</b><small>${esc(x.name)}${x.connected ? '' : ' · away'}</small></button>`;
+      };
+      return `<div class="lb-table"><div class="lb-table-head"><b>Table ${esc(t.code)}</b><small>${esc(free)}<br>${esc(sub)}</small></div><div class="seat-grid">${['N', 'W', 'E', 'S'].map(btn).join('')}</div></div>`;
+    }).join('') : '<p class="lb-empty">No open tables right now. Create one below!</p>';
+  }
+
   function segment(id, cb) {
     const el = $(id);
     el.addEventListener('click', (e) => {
@@ -618,6 +723,7 @@
     const b = st.view && st.view.board;
     openSheet('menu', `<h2>Table ${esc(st.view.code)}</h2><div class="menu-list">
       <button class="btn" data-a="share">Invite partner (share link)</button>
+      ${st.view.canChangeSystem ? `<button class="btn" data-a="listed">Lobby listing: ${st.view.listed ? 'On (others can join)' : 'Off (private)'}</button>` : ''}
       ${b && b.phase !== 'auction' ? '<button class="btn" data-a="auction">Show the auction</button>' : ''}
       ${b && b.lastTrick && b.phase === 'play' ? '<button class="btn" data-a="last">Last trick</button>' : ''}
       <button class="btn" data-a="score">Score sheet</button>
@@ -633,6 +739,7 @@
       for (const x of el.querySelectorAll('[data-a]')) x.onclick = () => {
         const a = x.dataset.a;
         if (a === 'share') share();
+        if (a === 'listed') { const on = !st.view.listed; send({ t: 'setListed', on }); toast(on ? 'Table is now shown in the lobby' : 'Table is now private'); closeSheet(); }
         if (a === 'auction') openAuction();
         if (a === 'last') openLastTrick();
         if (a === 'score') openScore();
@@ -643,7 +750,7 @@
         if (a === 'practice') { store.practice = !store.practice; send({ t: 'practice', on: store.practice }); toast(store.practice ? "Partner's hand shown (practice)" : "Partner's hand hidden"); closeSheet(); }
         if (a === 'review') openReview();
         if (a === 'tips') { store.tips = !store.tips; toast(store.tips ? 'Learning tips on' : 'Learning tips off'); closeSheet(); renderTable(); }
-        if (a === 'leave') { if (confirm('Leave this table? Your seat will be opened for someone else.')) { send({ t: 'leave' }); closeSheet(); st.code = null; st.view = null; setUrl(null); show('home'); } }
+        if (a === 'leave') { if (confirm('Leave this table? Your seat will be opened for someone else.')) { send({ t: 'leave' }); closeSheet(); afterLeave(); } }
       };
     });
   }
@@ -824,6 +931,7 @@
   const m = location.pathname.match(/^\/r\/([A-Za-z0-9]+)/);
   const code = (params.get('r') || (m && m[1]) || '').toUpperCase();
   if (code) st.code = code;
+  else if (params.has('lobby')) { st.inLobby = true; st.fromLobby = true; $('lbName').value = store.name; }
   render();
   connect();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

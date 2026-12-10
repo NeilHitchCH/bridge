@@ -28,11 +28,13 @@ class RoomManager {
     this.persist = opts.persist || (() => {});
   }
 
-  create({ name, seat = 'S', partner = 'open', system, oppSystem, conv }) {
+  create({ name, seat = 'S', partner = 'open', opponents = 'bot', listed = false, system, oppSystem, conv }) {
     let code; do code = newCode(); while (this.rooms.has(code));
     if (!E.SEATS.includes(seat)) seat = 'S';
     const seats = {};
     for (const s of E.SEATS) seats[s] = { type: 'bot', name: botName(s) };
+    // opponents: 'open' leaves both opposing seats free for people (used by lobby tables)
+    if (opponents === 'open') for (const s of E.SEATS) if (E.sideOf(s) !== E.sideOf(seat)) seats[s] = { type: 'open', name: '' };
     seats[E.partnerOf(seat)] = partner === 'bot' ? { type: 'bot', name: botName(E.partnerOf(seat)) } : { type: 'open', name: '' };
     const token = newToken();
     seats[seat] = { type: 'human', name: clean(name) || 'Player', token, connected: false, ready: false };
@@ -40,7 +42,7 @@ class RoomManager {
     const settings = {};
     settings[mine] = cleanSide({ id: system, convOverrides: conv }, 'sayc');
     settings[theirs] = cleanSide({ id: oppSystem || settings[mine].id }, settings[mine].id);
-    const room = { code, created: Date.now(), updated: Date.now(), seats, owner: token, settings, boardNo: 0, board: null, history: [], totals: { NS: 0, EW: 0 }, timer: null, log: [], feedback: {} };
+    const room = { code, created: Date.now(), updated: Date.now(), seats, owner: token, settings, listed: !!listed, boardNo: 0, board: null, history: [], totals: { NS: 0, EW: 0 }, timer: null, log: [], feedback: {} };
     this.rooms.set(code, room);
     this.maybeStart(room);
     this.changed(room);
@@ -95,6 +97,15 @@ class RoomManager {
     if (room.board) return;
     if (E.SEATS.some((s) => room.seats[s].type === 'open')) return;
     this.nextBoard(room);
+  }
+
+  // owner only: show the table in (or hide it from) the lobby's list of open tables
+  setListed(room, bySeat, on) {
+    if (!bySeat) throw new Error('Take a seat first');
+    const ownerSeat = this.seatByToken(room, room.owner);
+    if (ownerSeat && ownerSeat !== bySeat) throw new Error('Only the player who created the table can change this');
+    room.listed = !!on;
+    this.changed(room);
   }
 
   setSystem(room, bySeat, { NS, EW }) {
@@ -239,7 +250,7 @@ class RoomManager {
     const ownerSeat = this.seatByToken(room, room.owner);
     const v = {
       code: room.code, you: seat, seats, history: room.history, totals: room.totals, board: null,
-      settings: room.settings, owner: ownerSeat, canChangeSystem: !!seat && (!ownerSeat || ownerSeat === seat),
+      settings: room.settings, listed: !!room.listed, owner: ownerSeat, canChangeSystem: !!seat && (!ownerSeat || ownerSeat === seat),
       systemsList: SYSTEM_LIST, conventions: CONVENTIONS,
       practiceAvailable: !!seat && room.seats[E.partnerOf(seat)].type === 'bot',
       historyCount: (room.boardLog || []).length,

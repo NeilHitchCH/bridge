@@ -550,3 +550,72 @@ test('follow suit is enforced for every source of a card, and the history audit 
   assert.deepEqual(revokesIn(orig, [{ cards: [{ seat: 'S', card: 'DQ' }, { seat: 'W', card: 'D7' }, { seat: 'N', card: 'C3' }, { seat: 'E', card: 'D5' }] }]).map((r) => r.seat), ['N']);
   assert.deepEqual(revokesIn({ N: ['C3', 'C2'], E: ['D5', 'C4'], S: ['DQ', 'C5'], W: ['D7', 'C6'] }, [{ cards: [{ seat: 'S', card: 'DQ' }, { seat: 'W', card: 'D7' }, { seat: 'N', card: 'C3' }, { seat: 'E', card: 'D5' }] }]), []);
 });
+
+// ---------- lobby ----------
+const { Lobby, clean: cleanName } = require('../src/lobby');
+test('lobby: presence, looking flag, notices, staleness, one entry per device', () => {
+  let t = 1000;
+  const mgr = new RoomManager({ botDelay: 1, bidDelay: 1, trickPause: 1 });
+  const lb = new Lobby({ mgr, now: () => t, staleMs: 100 });
+  assert.equal(lb.enter(1, { name: 'Anna', pid: 'pid-anna-1' }), 'Anna joined the lobby');
+  assert.equal(lb.enter(1, { name: 'Anna', pid: 'pid-anna-1' }), null, 're-entering is not announced again');
+  assert.equal(lb.enter(2, { name: '  Ben<b>  ', pid: 'pid-ben-01' }), 'Benb joined the lobby');
+  lb.enter(3, { name: '', pid: 'pid-cleo-1' }); // watching without a name
+  assert.deepEqual(lb.snapshot([], 3).people.map((p) => p.name).sort(), ['Anna', 'Benb']);
+  assert.throws(() => lb.setLooking(3, true), /name/);
+  assert.equal(lb.setLooking(2, true), 'Benb is looking for a game');
+  const snap = lb.snapshot([], 1);
+  assert.deepEqual(snap.people.map((p) => [p.name, p.status, p.me]), [['Benb', 'looking', false], ['Anna', 'lobby', true]]);
+  // a second tab of the same device is one person
+  lb.enter(4, { name: 'Anna', pid: 'pid-anna-1' });
+  assert.equal(lb.snapshot([], 4).people.filter((p) => p.name === 'Anna').length, 1);
+  // sitting at a table wins over lobby, and clears the looking flag
+  lb.exit(2);
+  const sn2 = lb.snapshot([{ id: 2, pid: 'pid-ben-01', name: 'Benb', code: 'ABCDE', seat: 'N' }], 2);
+  assert.deepEqual(sn2.people.find((p) => p.name === 'Benb'), { name: 'Benb', status: 'table', table: 'ABCDE', me: true });
+  // silent viewers drop out, a sign of life brings them back, removal is immediate
+  t += 500;
+  assert.equal(lb.snapshot([], 1).people.length, 0);
+  assert.equal(lb.touch(1), true);
+  assert.deepEqual(lb.snapshot([], 1).people.map((p) => p.name), ['Anna']);
+  lb.remove(1); lb.remove(4);
+  assert.equal(lb.snapshot([], 1).people.length, 0);
+  assert.equal(cleanName('a'.repeat(50)).length, 20);
+});
+
+test('lobby: only listed tables with a person present and a free or computer seat are shown', () => {
+  const mgr = new RoomManager({ botDelay: 1, bidDelay: 1, trickPause: 1 });
+  const lb = new Lobby({ mgr });
+  const priv = mgr.create({ name: 'Priv', seat: 'S', partner: 'open' }).room;
+  const pub = mgr.create({ name: 'Pat', seat: 'S', partner: 'open', opponents: 'open', listed: true }).room;
+  for (const r of [priv, pub]) { clearTimeout(r.timer); r.timer = null; }
+  assert.deepEqual(pub.seats.W, { type: 'open', name: '' });
+  assert.deepEqual(pub.seats.E, { type: 'open', name: '' });
+  assert.equal(pub.board, null, 'a table with free seats waits for people');
+  assert.equal(priv.seats.E.type, 'bot', 'home-screen tables keep computer opponents');
+  assert.equal(lb.tables().length, 0, 'nobody is connected yet');
+  mgr.setConnected(pub, 'S', true); mgr.setConnected(priv, 'S', true);
+  let tabs = lb.tables();
+  assert.equal(tabs.length, 1);
+  assert.equal(tabs[0].code, pub.code); assert.equal(tabs[0].free, 3);
+  assert.ok(!JSON.stringify(tabs).includes(pub.owner), 'no tokens in the lobby');
+  // owner-only listing switch
+  const ownerSeat = mgr.seatByToken(pub, pub.owner);
+  assert.throws(() => mgr.setListed(pub, null, false), /seat/);
+  mgr.setListed(pub, ownerSeat, false);
+  assert.equal(lb.tables().length, 0);
+  assert.equal(mgr.view(pub, ownerSeat).listed, false);
+  mgr.setListed(pub, ownerSeat, true);
+  // seats fill; a full table of four people is no longer offered
+  const s1 = mgr.sit(pub, 'N', 'Ann'); const s2 = mgr.sit(pub, 'E', 'Bo'); const s3 = mgr.sit(pub, 'W', 'Cy');
+  for (const r of [pub]) { clearTimeout(r.timer); r.timer = null; }
+  for (const s of ['N', 'E', 'W']) mgr.setConnected(pub, s, true);
+  assert.equal(lb.tables().length, 0);
+  assert.throws(() => mgr.sit(pub, 'N', 'Late'), /taken/);
+  // someone leaves: the seat is free again and shows up
+  mgr.leave(pub, 'W');
+  tabs = lb.tables();
+  assert.equal(tabs.length, 1); assert.equal(tabs[0].free, 1);
+  assert.equal(tabs[0].seats.find((s) => s.seat === 'W').type, 'open');
+  assert.ok(s1.token && s2.token && s3.token);
+});

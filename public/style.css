@@ -337,3 +337,39 @@ input{font-size:16px}
 .lb-people .nm i{font-style:normal;font-weight:500;color:#6b7a72}
 .lb-people .pill{font-size:12px;font-weight:700;border-radius:999px;padding:4px 10px;background:#eef2ef;color:#43534a;white-space:nowrap}
 .lb-people .looking .pill{background:#dff3e8;color:#0b6b3e}
+
+/* v1.4.1: dummy shown at its own seat. Defenders see dummy on the left or right, one row per suit. */
+.dummy-area.side{top:46px;bottom:4px;width:33%;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:36px}
+.dummy-area.side-left{left:calc(var(--sal) + 2px);right:auto}
+.dummy-area.side-right{right:calc(var(--sar) + 2px);left:auto}
+.dummy-area.side .dummy-label{top:0;line-height:1.15;font-size:9.5px;letter-spacing:.4px;text-align:center}
+.dummy-area.side .dummy-label small{font-size:8.5px;opacity:.8;letter-spacing:.4px}
+.dummy-area .side-hand{display:flex;flex-direction:column;align-items:flex-start;padding-top:0}
+.dummy-area .side-hand .suit-row{display:flex;align-items:flex-start;flex:none}
+.dummy-area .side-hand .suit-row+.suit-row{margin-top:var(--sy,-20px)}
+.dummy-area .side-hand .card{--cw:var(--scw,34px);margin-left:0}
+.dummy-area .side-hand .card+.card{margin-left:var(--sx,-17px)}
+.dummy-area .side-hand .card .ci .r{letter-spacing:-.5px}
+.dummy-area.side.myturn .hand{padding:3px}
+:root{--scw:34px}
+@media (max-width:359px){ :root{--scw:30px} }
+@media (max-height:700px){ :root{--scw:31px} }
+@media (min-width:700px){ :root{--scw:44px} .dummy-area.side{width:24%} }
+/* keep the trick and status in the space between the side columns */
+.with-side-dummy .center{width:min(60vw,300px);gap:6px}
+.with-side-dummy .trick{width:160px;height:190px}
+.with-side-dummy .trick .card{--cw:42px}
+.with-side-dummy .status{font-size:13px}
+@media (max-height:700px){ .with-side-dummy .trick{height:160px} .with-side-dummy .trick .card{--cw:38px} }
+@media (min-width:700px){ .with-side-dummy .center{width:380px} .with-side-dummy .trick{width:250px;height:240px} .with-side-dummy .trick .card{--cw:60px} }
+/* narrow phones: slide the trick away from a side dummy so a card played on that side never covers it */
+@media (max-width: 430px) {
+  .side-dummy-left .center{left:calc(50% + 22px)}
+  .side-dummy-right .center{left:calc(50% - 22px)}
+  .with-side-dummy .trick .card{--cw:38px}
+}
+@media (max-width: 359px) {
+  .side-dummy-left .center{left:calc(50% + 30px)}
+  .side-dummy-right .center{left:calc(50% - 30px)}
+  .with-side-dummy .trick .card{--cw:34px}
+}

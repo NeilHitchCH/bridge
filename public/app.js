@@ -381,7 +381,7 @@
     if (!b) {
       $('practiceBar').classList.remove('show');
       auctionEl.classList.remove('show'); trickEl.classList.remove('show');
-      $('dummyArea').classList.remove('show'); felt.classList.remove('with-dummy');
+      $('dummyArea').classList.remove('show', 'side', 'side-left', 'side-right'); felt.classList.remove('with-dummy', 'with-side-dummy', 'side-dummy-left', 'side-dummy-right');
       statusEl.innerHTML = waitingHTML();
       bindWaiting();
       $('handArea').innerHTML = '';
@@ -394,13 +394,30 @@
     const youPlay = b.youPlay || [];
     const otherMine = youPlay.length === 2 ? youPlay[1] : null;
     const topSeat = b.phase === 'play' ? (otherMine && b.hands[otherMine] ? otherMine : (b.exposed && b.dummy !== you && b.hands[b.dummy] ? b.dummy : null)) : null;
-    felt.classList.toggle('with-dummy', !!topSeat);
+    // The second hand keeps its real seat on the table, laid out like the name plates and the trick:
+    // partner (across) at the top, your left-hand opponent on the left, your right-hand opponent on the
+    // right. So dummy is across only when you are declarer (or dummy running declarer's cards); a
+    // defender sees dummy at dummy's own seat on the left or right.
+    const spot = topSeat ? rel(topSeat) : null;
+    const side = spot === 'left' || spot === 'right';
+    felt.classList.toggle('with-dummy', spot === 'top');
+    felt.classList.toggle('with-side-dummy', side);
+    felt.classList.toggle('side-dummy-left', spot === 'left');
+    felt.classList.toggle('side-dummy-right', spot === 'right');
     const da = $('dummyArea');
+    da.classList.toggle('side', side);
+    da.classList.toggle('side-left', spot === 'left');
+    da.classList.toggle('side-right', spot === 'right');
+    da.dataset.seat = topSeat || '';
+    da.dataset.pos = spot || '';
     if (topSeat) {
       const canPlay = b.turn === topSeat && !b.trickComplete && b.legalCards.length > 0;
-      const label = (topSeat === b.dummy ? `Dummy · ${SEAT_NAME[topSeat]}` : `Declarer · ${SEAT_NAME[topSeat]}`) + ` (${roleOf(topSeat) === 'partner' ? 'your partner' : 'opponent'})`;
-      const mineTxt = otherMine === topSeat ? ' · you play these cards' : '';
-      setHTML(da, `<div class="dummy-label">${label}${mineTxt}</div>` + handHTML(b.hands[topSeat], canPlay ? b.legalCards : null, true));
+      const who = topSeat === b.dummy ? 'Dummy' : 'Declarer';
+      const label = side
+        ? `${who}<br>${SEAT_NAME[topSeat]}<br><small>${roleOf(topSeat) === 'partner' ? 'partner' : 'opponent'}</small>`
+        : `${who} · ${SEAT_NAME[topSeat]} (${roleOf(topSeat) === 'partner' ? 'your partner' : 'opponent'})`;
+      const mineTxt = otherMine === topSeat ? (side ? '<br>you play these' : ' · you play these cards') : '';
+      setHTML(da, `<div class="dummy-label">${label}${mineTxt}</div>` + (side ? sideHandHTML(b.hands[topSeat], canPlay ? b.legalCards : null) : handHTML(b.hands[topSeat], canPlay ? b.legalCards : null, true)));
       da.classList.add('show');
       da.classList.toggle('myturn', canPlay);
       sizeHand(da.querySelector('.hand'), b.hands[topSeat].length, true);
@@ -547,8 +564,40 @@
     }).join('');
     return `<div class="hand ${legal ? 'myturn' : ''} ${isDummy ? 'dummy' : ''}">${html}</div>`;
   }
+  // Dummy shown at a side seat: one row per suit (spades, hearts, clubs, diamonds, as in the hand),
+  // cards fanned to the right, so every card keeps its rank and suit visible in the strip beside the trick.
+  function sideHandHTML(cards, legal) {
+    const suits = ['S', 'H', 'C', 'D'].map((su) => cards.filter((c) => c[0] === su)).filter((a) => a.length);
+    const rows = suits.map((cs) => `<div class="suit-row">${cs.map((c) => {
+      const cls = legal ? [legal.includes(c) ? 'legal' : 'dim'] : [];
+      return cardHTML(c, cls.join(' '));
+    }).join('')}</div>`).join('');
+    return `<div class="hand side-hand ${legal ? 'myturn' : ''} dummy" data-rows="${suits.length}" data-cols="${suits.length ? Math.max(...suits.map((a) => a.length)) : 0}">${rows}</div>`;
+  }
+  function sizeSideHand(el) {
+    const rows = +el.dataset.rows || 1, cols = +el.dataset.cols || 1;
+    const area = el.parentElement;
+    const card = el.querySelector('.card');
+    const cw = parseFloat(getComputedStyle(card).width) || 34;
+    const ch = cw * 1.4;
+    // width: the longest suit fans across the strip; every card shows at least its rank
+    const availW = area.clientWidth - 8;
+    let sx = cw * 0.5;
+    if (cols > 1) sx = Math.min(sx, (availW - cw) / (cols - 1));
+    sx = Math.max(sx, Math.min(cw * 0.5, 11));
+    el.style.setProperty('--sx', (sx - cw).toFixed(1) + 'px');
+    el.style.width = (cw + (cols - 1) * sx).toFixed(1) + 'px';
+    // height: rows stacked, overlapping a little when the table is short
+    const label = area.querySelector('.dummy-label');
+    const availH = area.clientHeight - (label ? label.offsetHeight : 0) - 12;
+    let sy = ch + 5;
+    if (rows > 1) sy = Math.min(sy, (availH - ch) / (rows - 1));
+    sy = Math.max(sy, ch * 0.6);
+    el.style.setProperty('--sy', (sy - ch).toFixed(1) + 'px');
+  }
   function sizeHand(el, n, isDummy) {
     if (!el || !n) return;
+    if (el.classList.contains('side-hand')) return sizeSideHand(el);
     const cw = parseFloat(getComputedStyle(el.querySelector('.card')).width) || 60;
     const avail = Math.min(window.innerWidth, 900) - 16;
     const gaps = new Set([...el.children].map((c) => c.dataset.card[0])).size - 1;

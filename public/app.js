@@ -843,6 +843,36 @@
     }).join('');
     return `<div class="dd dd-${s.toLowerCase()}"><div class="who">${SEAT_NAME[s]}${s === st.view.you ? ' (you)' : ''}</div>${lines}</div>`;
   }
+  // How the hand was scored, line by line (numbers come from the server's scoring code).
+  function scoreBreakdownHTML(v, b) {
+    const r = b.result, c = b.contract, sb = b.scoreBreakdown;
+    if (!r || r.passedOut || !c || !sb) return r && r.passedOut ? '<div class="score-breakdown"><p class="sb-note">Everyone passed, so nobody scores on this board.</p></div>' : '';
+    const declSide = sideOf(c.declarer);
+    const vul = b.vul === 'Both' || b.vul === declSide;
+    const sideName = (sd) => (sd === 'NS' ? 'North-South' : 'East-West');
+    const scoringSide = sb.total >= 0 ? declSide : (declSide === 'NS' ? 'EW' : 'NS');
+    const dbl = c.doubled === 2 ? 'Redoubled' : c.doubled === 1 ? 'Doubled' : 'Not doubled';
+    const d = r.tricks - sb.need;
+    const outcome = d === 0 ? `Made exactly: ${r.tricks} tricks, ${sb.need} needed` : d > 0 ? `Made with ${d} overtrick${d > 1 ? 's' : ''}: ${r.tricks} tricks, ${sb.need} needed` : `Down ${-d}: ${r.tricks} trick${r.tricks === 1 ? '' : 's'}, ${sb.need} needed`;
+    const facts = [
+      ['Contract', `${contractHTML(c)} by ${SEAT_NAME[c.declarer]} (${sideName(declSide)})`],
+      ['Doubled?', dbl],
+      ['Vulnerability', `${vulText(b.vul)} — ${SEAT_NAME[c.declarer]}'s side is ${vul ? 'vulnerable' : 'not vulnerable'}`],
+      ['Tricks taken', `${r.tricks} by declarer's side`],
+      ['Result', outcome],
+    ].map(([k, val]) => `<div class="sb-k">${k}</div><div class="sb-v">${val}</div>`).join('');
+    const lines = sb.lines.map((l) => `<div class="sb-line"><span>${esc(l.label)}</span><b>${l.points}</b></div>`).join('');
+    const total = Math.abs(sb.total);
+    const t = v.totals || { NS: 0, EW: 0 };
+    return `<div class="score-breakdown">
+      <h3>How this hand was scored</h3>
+      <div class="sb-facts">${facts}</div>
+      <div class="sb-lines">${lines}</div>
+      <div class="sb-total"><span>${sb.total === 0 ? 'No score' : `Total for ${sideName(scoringSide)}`}</span><b>${total}</b></div>
+      <div class="sb-running">Running totals · N-S ${t.NS} · E-W ${t.EW}</div>
+    </div>`;
+  }
+
   function openResult(refresh) {
     const v = st.view, b = v.board;
     if (!b || b.phase !== 'done') { if (refresh) closeSheet(); return; }
@@ -861,12 +891,15 @@
     const humans = v.seats.filter((s) => s.type === 'human' && s.connected);
     const readyTxt = humans.length > 1 ? humans.map((s) => `${esc(s.seat === v.you ? 'You' : s.name)}: ${s.ready ? 'ready' : 'reviewing'}`).join(' · ') : '';
     openSheet('result', `<div class="result-head">${head}</div>
+      ${scoreBreakdownHTML(v, b)}
       <div class="deal-diagram">${['N', 'W', 'E', 'S'].map((s) => handDiagram(b.hands, s)).join('')}<div class="dd-c">Board ${b.number}<br>${vulText(b.vul)}<br>Dealer ${b.dealer}</div></div>
       <div class="auction show" style="box-shadow:none;border:1px solid #e6ebe8;margin-bottom:12px">${auctionHTML(b, false)}</div>
       <div style="display:flex;gap:8px"><button class="btn primary big" style="flex:1" id="rNext" ${me.ready ? 'disabled' : ''}>${me.ready ? 'Waiting for partner…' : 'Next deal'}</button><button class="btn big" id="rScore">Scores</button><button class="btn big" id="rReview">Review</button></div>
+      <button class="btn big r-close" id="rClose">Close</button>
       <div class="ready-list">${readyTxt}</div>
       <div style="text-align:center;margin-top:8px;font-size:13px;color:#53625a">Running total · N-S ${v.totals.NS} · E-W ${v.totals.EW}</div>`, (el) => {
       el.querySelector('#rNext').onclick = () => { send({ t: 'ready' }); };
+      el.querySelector('#rClose').onclick = () => closeSheet();
       el.querySelector('#rScore').onclick = openScore;
       el.querySelector('#rReview').onclick = () => openReview();
     });

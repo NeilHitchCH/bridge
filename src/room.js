@@ -289,6 +289,7 @@ class RoomManager {
       declCtrl: b.phase === 'play' && b.contract ? G.controllerOf(b, b.contract.declarer) : null,
       trick: b.trick, trickComplete: b.trickComplete, lastTrick, trickNo: b.tricks.length + (b.trick.length ? 1 : 0),
       tricksWon: G.tricksWon(b), hands, counts, result: b.result, resultText: G.resultText(b),
+      scoreBreakdown: b.phase === 'done' && b.contract && b.result && !b.result.passedOut ? E.scoreBreakdown(b.contract, b.result.tricks, E.isVul(b.vul, b.contract.declarer)) : null,
       legalCalls: b.phase === 'auction' && seat && b.turn === seat ? E.legalCalls(b.dealer, b.auction) : [],
       legalCards: b.phase === 'play' && seat && !b.trickComplete && turnCtrl === seat ? E.legalCards(b.hands[b.turn], b.trick) : [],
       systems: b.systems, practice: practiceOn && b.phase !== 'done',

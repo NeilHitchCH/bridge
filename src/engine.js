@@ -171,6 +171,54 @@ function scoreContract(contract, tricksTaken, vulnerable) {
   return -pen;
 }
 
+// Line-by-line duplicate scoring, for explaining a result. Uses the same rules as scoreContract;
+// `total` is declarer's side score (negative = the defenders score), and equals scoreContract(...).
+function scoreBreakdown(contract, tricksTaken, vulnerable) {
+  const { level, strain, doubled } = contract;
+  const need = level + 6;
+  const mult = doubled === 2 ? 4 : doubled === 1 ? 2 : 1;
+  const vulTxt = vulnerable ? 'vulnerable' : 'not vulnerable';
+  const dblTxt = doubled === 2 ? ', redoubled' : doubled === 1 ? ', doubled' : '';
+  const lines = [];
+  if (tricksTaken >= need) {
+    const per = strain === 'C' || strain === 'D' ? 20 : 30;
+    const base = per * level + (strain === 'N' ? 10 : 0);
+    const trickPts = base * mult;
+    const strainName = { C: 'clubs', D: 'diamonds', H: 'hearts', S: 'spades', N: 'notrump' }[strain];
+    lines.push({ key: 'tricks', label: `Trick points (${level} × ${strain === 'N' ? '30, plus 10 for the first trick' : per} in ${strainName}${dblTxt})`, points: trickPts });
+    if (trickPts >= 100) lines.push({ key: 'game', label: `Game bonus (${vulTxt})`, points: vulnerable ? 500 : 300 });
+    else lines.push({ key: 'part', label: 'Part-score bonus', points: 50 });
+    if (level === 6) lines.push({ key: 'slam', label: `Small slam bonus (${vulTxt})`, points: vulnerable ? 750 : 500 });
+    if (level === 7) lines.push({ key: 'slam', label: `Grand slam bonus (${vulTxt})`, points: vulnerable ? 1500 : 1000 });
+    if (doubled === 1) lines.push({ key: 'insult', label: 'Bonus for making a doubled contract', points: 50 });
+    if (doubled === 2) lines.push({ key: 'insult', label: 'Bonus for making a redoubled contract', points: 100 });
+    const over = tricksTaken - need;
+    if (over > 0) {
+      const each = doubled === 0 ? per : (vulnerable ? 200 : 100) * (doubled === 2 ? 2 : 1);
+      lines.push({ key: 'over', label: `Overtrick points (${over} × ${each}${doubled ? dblTxt + ', ' + vulTxt : ''})`, points: over * each });
+    }
+    return { made: true, need, overtricks: over, undertricks: 0, lines, total: lines.reduce((a, l) => a + l.points, 0) };
+  }
+  const down = need - tricksTaken;
+  const lines2 = [];
+  if (doubled === 0) {
+    const each = vulnerable ? 100 : 50;
+    lines2.push({ key: 'under', label: `Undertrick points (${down} × ${each}, ${vulTxt}, not doubled)`, points: down * each });
+  } else {
+    const each = [];
+    for (let i = 1; i <= down; i++) {
+      let p = vulnerable ? (i === 1 ? 200 : 300) : (i === 1 ? 100 : i <= 3 ? 200 : 300);
+      if (doubled === 2) p *= 2;
+      each.push(p);
+    }
+    const grouped = [];
+    for (const p of each) { const g = grouped.find((x) => x.p === p); if (g) g.n++; else grouped.push({ p, n: 1 }); }
+    const parts = grouped.map((g) => (g.n > 1 ? `${g.n} × ${g.p}` : `${g.p}`)).join(' + ');
+    lines2.push({ key: 'under', label: `Undertrick points (${down} down: ${parts}; ${doubled === 2 ? 'redoubled' : 'doubled'}, ${vulTxt})`, points: each.reduce((a, b) => a + b, 0) });
+  }
+  return { made: false, need, overtricks: 0, undertricks: down, lines: lines2, total: -lines2.reduce((a, l) => a + l.points, 0) };
+}
+
 function contractStr(c) {
   if (!c) return 'Passed out';
   return c.level + SYM[c.strain] + (c.doubled === 2 ? 'XX' : c.doubled === 1 ? 'X' : '');
@@ -180,5 +228,5 @@ module.exports = {
   SEATS, SUITS, STRAINS, RANKS, SYM, seatIdx, nextSeat, partnerOf, sideOf, sameSide,
   suitOf, rankOf, makeCard, fullDeck, sortHand, deal, boardInfo, isVul, VUL_TABLE,
   isBid, bidLevel, bidStrain, bidRank, ALL_BIDS, lastBidEntry, lastNonPass, auctionTurn,
-  auctionComplete, legalCalls, isLegalCall, contractOf, legalCards, trickWinner, scoreContract, contractStr,
+  auctionComplete, legalCalls, isLegalCall, contractOf, legalCards, trickWinner, scoreContract, scoreBreakdown, contractStr,
 };

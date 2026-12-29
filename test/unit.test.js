@@ -619,3 +619,35 @@ test('lobby: only listed tables with a person present and a free or computer sea
   assert.equal(tabs[0].seats.find((s) => s.seat === 'W').type, 'open');
   assert.ok(s1.token && s2.token && s3.token);
 });
+
+// v1.4.2: line-by-line scoring breakdown shown in the end-of-hand popup
+test('score breakdown: lines add up to the score for every contract, and the finished board sends it to every seat', () => {
+  let n = 0;
+  for (const level of [1, 2, 3, 4, 5, 6, 7]) for (const strain of ['C', 'D', 'H', 'S', 'N']) for (const doubled of [0, 1, 2]) for (const vul of [false, true]) for (let t = 0; t <= 13; t++) {
+    const c = { level, strain, doubled };
+    const bd = E.scoreBreakdown(c, t, vul);
+    assert.equal(bd.total, E.scoreContract(c, t, vul), JSON.stringify({ c, t, vul }));
+    const sum = bd.lines.reduce((a, l) => a + l.points, 0);
+    assert.equal(bd.made ? sum : -sum, bd.total);
+    assert.ok(bd.lines.every((l) => l.label && Number.isFinite(l.points)));
+    n++;
+  }
+  assert.equal(n, 2940);
+  const game = E.scoreBreakdown({ level: 4, strain: 'S', doubled: 0 }, 10, false);
+  assert.deepEqual(game.lines.map((l) => [l.label, l.points]), [['Trick points (4 × 30 in spades)', 120], ['Game bonus (not vulnerable)', 300]]);
+  const dbl = E.scoreBreakdown({ level: 2, strain: 'H', doubled: 1 }, 7, true);
+  assert.equal(dbl.total, -200);
+  assert.match(dbl.lines[0].label, /doubled, vulnerable/);
+  const { RoomManager } = require('../src/room');
+  const mgr = new RoomManager({ botDelay: 1e9, bidDelay: 1e9, trickPause: 1e9 });
+  const { room } = mgr.create({ name: 'A', seat: 'S', partner: 'bot' });
+  const b = room.board;
+  b.phase = 'done'; b.contract = { level: 3, strain: 'N', doubled: 0, declarer: 'S' };
+  b.result = { passedOut: false, tricks: 9, score: 400, nsScore: 400, made: true, diff: 0 };
+  for (const s of ['N', 'E', 'S', 'W']) {
+    const v = mgr.view(room, s);
+    assert.ok(v.board.scoreBreakdown, 'seat ' + s);
+    assert.equal(v.board.scoreBreakdown.total, 400);
+  }
+  if (room.timer) clearTimeout(room.timer);
+});
